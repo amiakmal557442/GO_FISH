@@ -79,7 +79,7 @@ const DEFAULT_STATE = {
     { id: 4, time: '21:00', grams: 10, enabled: true }
   ],
 
-  // Profil & Tipe Ikan yang Dipakai (Koki, Guppy, Ikan Mas)
+  // Profil & Tipe Ikan yang Dipakai (Koki, Cupang, Ikan Mas)
   selectedFishId: 'koki',
   fishTypes: [
     {
@@ -98,19 +98,19 @@ const DEFAULT_STATE = {
       forbiddenFood: 'Roti tawar, nasi, sisa makanan berminyak/berbumbu, daging berlemak, pakan basi/berjamur, serta pelet terlalu besar yang memicu gangguan kantung renang (swim bladder).'
     },
     {
-      id: 'guppy',
-      name: 'Ikan Guppy',
-      fullName: 'Ikan Guppy Hias',
-      latinName: 'Poecilia reticulata',
+      id: 'cupang',
+      name: 'Ikan Cupang',
+      fullName: 'Ikan Cupang Hias',
+      latinName: 'Betta splendens',
       icon: '',
-      image: 'image/ikan_guppy.jfif',
+      image: 'image/ikan_cupang.jpg',
       tempMin: 24,
       tempMax: 28,
       turbidityMax: 30,
-      dailyFeed: '2x sehari (10-20 gram/hari, pelet mikro/flake halus secukupnya)',
-      feedDesc: 'Pelet mikro / flake halus 1 detik (10g), 2x sehari',
-      desc: 'Ikan hias tropis mungil yang berenang lincah di permukaan air. Menyukai air hangat stabil (24-28°C), jernih (< 30%), dan arus tenang.',
-      forbiddenFood: 'Pelet butiran besar (terlalu besar untuk mulut guppy), roti/biskuit, makanan pedas/asin/berminyak, cacing kotor tanpa karantina, serta pakan basi.'
+      dailyFeed: '2x sehari (porsi kecil 3-5 butir pelet mikro / 10g, habis dalam 1-2 menit)',
+      feedDesc: 'Pelet mikro khusus cupang / cacing darah kering, 2x sehari',
+      desc: 'Ikan hias tropis bersirip indah yang bersifat karnivora dan teritorial. Menyukai air hangat stabil (24-28°C), jernih (< 30%), serta arus air yang tenang.',
+      forbiddenFood: 'Roti/biskuit, nasi, makanan berminyak/berbumbu, pelet ikan kolam berukuran besar (memicu kembung/sembelit), pakan basi, serta pemberian pakan berlebihan.'
     },
     {
       id: 'ikan-mas',
@@ -155,6 +155,66 @@ function sanitizeSchedulesList(rawSchedules) {
     }));
 }
 
+function sanitizeFishTypesList(rawList) {
+  const defaultFishMap = {};
+  DEFAULT_STATE.fishTypes.forEach(df => { defaultFishMap[df.id] = { ...df }; });
+
+  const list = Array.isArray(rawList)
+    ? rawList
+    : (rawList && typeof rawList === 'object' ? Object.values(rawList) : []);
+
+  if (list.length === 0) {
+    return DEFAULT_STATE.fishTypes.map(df => ({ ...df }));
+  }
+
+  const seenIds = new Set();
+  const normalized = [];
+
+  list.forEach(raw => {
+    if (!raw || typeof raw !== 'object' || !raw.id) return;
+    // Migrasi otomatis profil lama 'guppy' menjadi 'cupang' (Ikan Cupang)
+    let fish = { ...raw };
+    if (fish.id === 'guppy') {
+      fish = { ...defaultFishMap['cupang'] };
+    }
+    if (seenIds.has(fish.id)) return;
+    seenIds.add(fish.id);
+
+    fish.icon = '';
+    const def = defaultFishMap[fish.id];
+    if (def) {
+      if (!fish.name) fish.name = def.name;
+      if (!fish.fullName) fish.fullName = def.fullName;
+      if (!fish.latinName) fish.latinName = def.latinName;
+      if (!fish.image || fish.image === 'image/ikan_guppy.jfif') fish.image = def.image;
+      if (!fish.dailyFeed) fish.dailyFeed = def.dailyFeed;
+      if (!fish.feedDesc) fish.feedDesc = def.feedDesc;
+      if (!fish.desc) fish.desc = def.desc;
+      if (!fish.forbiddenFood) fish.forbiddenFood = def.forbiddenFood;
+    } else {
+      fish.name = String(fish.name || 'Ikan Kustom').trim();
+      fish.tempMin = Number(fish.tempMin) || 24;
+      fish.tempMax = Number(fish.tempMax) || 28;
+      fish.turbidityMax = Number(fish.turbidityMax) || 30;
+      if (!fish.dailyFeed) fish.dailyFeed = fish.feedDesc || '2x sehari sesuai porsi standar';
+      if (!fish.feedDesc) fish.feedDesc = fish.dailyFeed;
+      if (!fish.desc) fish.desc = 'Tipe ikan budidaya tambahan yang tersimpan di sistem.';
+      if (!fish.forbiddenFood) fish.forbiddenFood = 'Roti, nasi, makanan berminyak/berbumbu, pakan basi/berjamur, atau ukuran pelet terlalu besar.';
+    }
+    normalized.push(fish);
+  });
+
+  // Pastikan ketiga ikan bawaan (Koki, Cupang, Ikan Mas) selalu tersedia
+  ['koki', 'cupang', 'ikan-mas'].forEach((builtInId, idx) => {
+    if (!seenIds.has(builtInId) && defaultFishMap[builtInId]) {
+      normalized.splice(idx, 0, { ...defaultFishMap[builtInId] });
+      seenIds.add(builtInId);
+    }
+  });
+
+  return normalized;
+}
+
 // Ambil state dari localStorage atau gunakan default
 let appState = loadState();
 
@@ -173,26 +233,12 @@ function loadState() {
       // Sanitasi nilai jadwal agar aman dari entri null/rusak
       const cleanedSchedules = sanitizeSchedulesList(merged.schedules);
       merged.schedules = cleanedSchedules.length > 0 ? cleanedSchedules : [...DEFAULT_STATE.schedules];
-      // Sanitasi data tipe ikan (Koki, Guppy, Ikan Mas) + pastikan gambar & info AR bawaan terisi
-      const defaultFishMap = {};
-      DEFAULT_STATE.fishTypes.forEach(df => { defaultFishMap[df.id] = df; });
-      if (!Array.isArray(merged.fishTypes) || merged.fishTypes.length === 0) {
-        merged.fishTypes = [...DEFAULT_STATE.fishTypes];
-      } else {
-        merged.fishTypes.forEach(f => {
-          f.icon = '';
-          const def = defaultFishMap[f.id];
-          if (def) {
-            if (!f.image) f.image = def.image;
-            if (!f.dailyFeed) f.dailyFeed = def.dailyFeed;
-            if (!f.forbiddenFood) f.forbiddenFood = def.forbiddenFood;
-          } else {
-            if (!f.dailyFeed) f.dailyFeed = f.feedDesc || '2x sehari sesuai porsi standar';
-            if (!f.forbiddenFood) f.forbiddenFood = 'Roti, nasi, makanan berminyak/berbumbu, pakan basi/berjamur, atau ukuran pelet terlalu besar.';
-          }
-        });
+      // Sanitasi data tipe ikan (Koki, Cupang, Ikan Mas + kustom) & migrasi otomatis guppy -> cupang
+      merged.fishTypes = sanitizeFishTypesList(merged.fishTypes);
+      if (merged.selectedFishId === 'guppy') {
+        merged.selectedFishId = 'cupang';
       }
-      if (!merged.selectedFishId) {
+      if (!merged.selectedFishId || !merged.fishTypes.some(f => f.id === merged.selectedFishId)) {
         merged.selectedFishId = DEFAULT_STATE.selectedFishId;
       }
       // Reset otomatis Pakan Hari Ini jika tanggal berganti
@@ -461,6 +507,7 @@ document.addEventListener('DOMContentLoaded', () => {
   safeInit(renderFeedChart, 'feedChart');
   safeInit(initEventListeners, 'eventListeners');
   safeInit(initArFeature, 'arFeature');
+  safeInit(fetchFishTypesFromFirebase, 'fishTypesCloudLoad');
   safeInit(startSensorMonitoring, 'sensorMonitoring');
 });
 
@@ -530,8 +577,11 @@ function switchView(viewName) {
     renderFeedChart();
   } else if (viewName === 'water-report' && typeof renderWaterTextSummary === 'function') {
     renderWaterTextSummary();
+  } else if (viewName === 'fish-info') {
+    if (typeof fetchFishTypesFromFirebase === 'function') fetchFishTypesFromFirebase();
   } else if (viewName === 'ar-camera') {
     if (typeof renderArQrGallery === 'function') renderArQrGallery();
+    if (typeof fetchFishTypesFromFirebase === 'function') fetchFishTypesFromFirebase();
     if (typeof startArCamera === 'function') startArCamera();
   }
 
@@ -2816,14 +2866,78 @@ function closeIotGuideModal() {
 }
 
 // ========================================================
-// 15. MANAJEMEN TIPE IKAN (KOKI, GUPPY, IKAN MAS)
+// 15. MANAJEMEN TIPE IKAN (KOKI, CUPANG, IKAN MAS + CLOUD SYNC)
 // ========================================================
+let lastFishTypesLocalEditAt = 0;
+
 function getActiveFish() {
   if (!appState.fishTypes || !Array.isArray(appState.fishTypes) || appState.fishTypes.length === 0) {
-    appState.fishTypes = [...DEFAULT_STATE.fishTypes];
+    appState.fishTypes = sanitizeFishTypesList([]);
   }
   const found = appState.fishTypes.find(f => f.id === appState.selectedFishId);
   return found || appState.fishTypes[0];
+}
+
+/**
+ * Menyimpan seluruh daftar tipe ikan (termasuk ikan kustom + foto terkompresi) ke Firebase Cloud
+ * agar tetap tersimpan saat website di-hosting & otomatis sinkron ke halaman Tipe Ikan maupun Kamera AR.
+ */
+async function syncFishTypesToFirebase() {
+  if (!FIREBASE_CONFIG?.databaseURL) return false;
+  lastFishTypesLocalEditAt = Date.now();
+  try {
+    const cleanList = sanitizeFishTypesList(appState.fishTypes);
+    const url = `${FIREBASE_CONFIG.databaseURL}/pond/fish_types.json?auth=${FIREBASE_CONFIG.apiKey}`;
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cleanList)
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn('Gagal menyinkronkan daftar tipe ikan ke Firebase:', err);
+    return false;
+  }
+}
+
+/**
+ * Mengambil daftar tipe ikan tersimpan dari Firebase Cloud agar ikan tambahan
+ * tetap muncul di semua perangkat, setelah refresh, dan pada galeri & pemindai Kamera AR.
+ */
+async function fetchFishTypesFromFirebase() {
+  if (!FIREBASE_CONFIG?.databaseURL) return;
+  // Jangan timpa perubahan lokal yang baru saja disimpan (< 5 detik)
+  if (Date.now() - lastFishTypesLocalEditAt < 5000) return;
+
+  try {
+    const url = `${FIREBASE_CONFIG.databaseURL}/pond/fish_types.json`;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return;
+    const rawCloud = await res.json();
+
+    if (rawCloud && (Array.isArray(rawCloud) || typeof rawCloud === 'object')) {
+      const cloudList = sanitizeFishTypesList(rawCloud);
+      const localJson = JSON.stringify(appState.fishTypes);
+      const cloudJson = JSON.stringify(cloudList);
+
+      if (cloudJson !== localJson) {
+        appState.fishTypes = cloudList;
+        if (!appState.fishTypes.some(f => f.id === appState.selectedFishId)) {
+          appState.selectedFishId = appState.fishTypes[0]?.id || 'koki';
+        }
+        saveState();
+        renderFishUI();
+        renderSensors();
+        renderWaterTextSummary();
+        if (typeof renderArQrGallery === 'function') renderArQrGallery();
+      }
+    } else if (rawCloud === null) {
+      // Node /pond/fish_types belum ada di Firebase: inisialisasi awal dengan daftar saat ini
+      syncFishTypesToFirebase();
+    }
+  } catch (err) {
+    console.warn('Gagal mengambil daftar tipe ikan dari Firebase:', err);
+  }
 }
 
 function syncFishProfileToFirebase(target) {
@@ -2874,7 +2988,8 @@ function getFishThumbnailSrc(fish) {
   }
   const fallbackMap = {
     'koki': 'image/ikan_koki.jpeg',
-    'guppy': 'image/ikan_guppy.jfif',
+    'cupang': 'image/ikan_cupang.jpg',
+    'guppy': 'image/ikan_cupang.jpg',
     'ikan-mas': 'image/ikan_mas.jfif'
   };
   return (fish && fallbackMap[fish.id]) || 'Logo/ambajaya_logo.png';
@@ -3125,7 +3240,7 @@ function renderFishModalCards() {
         ? '<button type="button" class="btn btn-sm btn-primary" disabled style="opacity:0.9; cursor:default;">Aktif</button>'
         : `<button type="button" class="btn btn-sm btn-outline btn-select-fish" data-fish-id="${fish.id}">Pilih Ikan</button>`
       }
-        ${!['koki', 'guppy', 'ikan-mas'].includes(fish.id)
+        ${!['koki', 'cupang', 'ikan-mas'].includes(fish.id)
         ? `<button type="button" class="btn-link-subtle btn-delete-fish" data-fish-id="${fish.id}" style="color:#ef4444; font-size:0.75rem; margin-top:0.25rem;">Hapus</button>`
         : ''
       }
@@ -3156,6 +3271,7 @@ function renderFishModalCards() {
           renderSensors();
           renderWaterTextSummary();
           if (typeof renderArQrGallery === 'function') renderArQrGallery();
+          syncFishTypesToFirebase();
           syncFishProfileToFirebase(getActiveFish());
         }
       });
@@ -3179,7 +3295,7 @@ function closeFishModal() {
   }
 }
 
-function saveNewFishType() {
+async function saveNewFishType() {
   if (!newFishName) return;
   const name = newFishName.value.trim();
   const tempMin = parseFloat(newFishTempMin.value);
@@ -3205,6 +3321,7 @@ function saveNewFishType() {
   const newFish = {
     id: newId,
     name: name,
+    fullName: name,
     latinName: '',
     icon: '',
     image: pendingNewFishImageDataUrl || '',
@@ -3235,7 +3352,14 @@ function saveNewFishType() {
   renderWaterTextSummary();
   if (typeof renderArQrGallery === 'function') renderArQrGallery();
   syncFishProfileToFirebase(newFish);
-  alert(`Berhasil menambahkan tipe ikan "${name}" dan mengaktifkannya!`);
+
+  // Simpan permanen ke Firebase Cloud agar tetap tersimpan saat hosting & muncul di AR semua perangkat
+  const syncedCloud = await syncFishTypesToFirebase();
+  if (syncedCloud) {
+    alert(`Berhasil menambahkan tipe ikan "${name}"! Data & QR AR telah tersimpan permanen di Firebase Cloud.`);
+  } else {
+    alert(`Berhasil menambahkan tipe ikan "${name}" di perangkat ini. (Periksa koneksi internet agar ikut tersinkron ke Firebase Cloud.)`);
+  }
 }
 
 // ========================================================
@@ -3408,12 +3532,12 @@ function getFishArDetails(fish) {
  */
 function buildFishQrPayload(fish) {
   const d = getFishArDetails(fish);
-  const builtInIds = ['koki', 'guppy', 'ikan-mas'];
+  const builtInIds = ['koki', 'cupang', 'ikan-mas'];
   if (builtInIds.includes(d.id)) {
     // Versi 2 QR (25x25 kotak besar) -> instan terbaca dari jarak jauh maupun webcam standar
     return `AMBAJAYA_AR:${d.id}`;
   }
-  // Untuk ikan kustom tambahan, tetap sertakan info ringkas lintas perangkat (< 120 karakter)
+  // Untuk ikan kustom tambahan, tetap gunakan ID sinkron Cloud + info ringkas lintas perangkat
   const clip = (txt, maxLen) => {
     const clean = sanitizeAsciiForQr(txt).replace(/\|/g, '/');
     return clean.length > maxLen ? clean.slice(0, maxLen - 2).trim() + '..' : clean;
@@ -3433,7 +3557,8 @@ function parseFishQrPayload(rawText) {
   if (text.startsWith('AMBAJAYA_AR:')) {
     const body = text.slice('AMBAJAYA_AR:'.length).trim();
     const parts = body.split('|');
-    const id = (parts[0] || '').trim();
+    let id = (parts[0] || '').trim();
+    if (id === 'guppy') id = 'cupang';
     if (id && Array.isArray(appState.fishTypes)) {
       const matched = appState.fishTypes.find(f => f.id === id);
       if (matched) return getFishArDetails(matched);
