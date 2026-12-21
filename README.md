@@ -105,3 +105,4 @@ File `arduino_code.ino` sudah disiapkan di folder ini.
    - Masukkan IP ESP32 (contoh: `http://192.168.1.50`).
    - Klik **Simpan Perubahan**.
 7. Data suhu dan kekeruhan kini berasal langsung dari sensor fisik di kolam, dan tombol pakan akan langsung memutar motor servo pengeluaran pakan!
+# GO_FISH
